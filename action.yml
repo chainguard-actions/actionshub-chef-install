@@ -1,3 +1,4 @@
+---
 name: 'actionshub-chef-install'
 author: 'Jason Field'
 description: 'Installs Chef on your linux build agent with ease'
@@ -50,17 +51,23 @@ runs:
         VERSION: ${{ inputs.version }}
         OMNITRUCK_URL: ${{ inputs.omnitruckUrl }}
       run: |
+        set -o pipefail
         if [ -z "$VERSION" ] && [ "$PROJECT" = "chef-workstation" ]; then
           VERSION="latest"
         fi
+        args=(-c "${CHANNEL}" -P "${PROJECT}")
+        if [ -n "$VERSION" ]; then
+          args+=(-v "${VERSION}")
+        fi
         INSTALL_SCRIPT="$(mktemp)"
         curl -fsSL "https://${OMNITRUCK_URL}/install.sh" -o "$INSTALL_SCRIPT"
-        if [ -n "$VERSION" ]; then
-          sudo bash "$INSTALL_SCRIPT" -c "${CHANNEL}" -P "${PROJECT}" -v "${VERSION}"
-        else
-          sudo bash "$INSTALL_SCRIPT" -c "${CHANNEL}" -P "${PROJECT}"
+        if [ ! -s "$INSTALL_SCRIPT" ]; then
+          echo "Downloaded install script is empty" >&2
+          exit 1
         fi
+        sudo bash "$INSTALL_SCRIPT" "${args[@]}"
         rm -f "$INSTALL_SCRIPT"
+
     - name: Install Chef (Windows)
       if: runner.os == 'Windows'
       shell: pwsh
@@ -73,14 +80,20 @@ runs:
         if (-not $env:VERSION -and $env:PROJECT -eq "chef-workstation") {
           $env:VERSION = "latest"
         }
-        $installScript = [System.IO.Path]::GetTempFileName() + ".ps1"
+        $installScript = Join-Path ([System.IO.Path]::GetTempPath()) ("chef-install-" + [guid]::NewGuid().ToString('N') + ".ps1")
         Invoke-WebRequest -Uri "https://$env:OMNITRUCK_URL/install.ps1" -OutFile $installScript -UseBasicParsing
-        $installArgs = @("-channel", $env:CHANNEL, "-project", $env:PROJECT)
-        if ($env:VERSION) {
-          $installArgs += @("-version", $env:VERSION)
+        if (-not (Test-Path $installScript) -or (Get-Item $installScript).Length -eq 0) {
+          throw "Downloaded install script is empty"
         }
-        & $installScript @installArgs
-        Remove-Item -Path $installScript -Force
+        # install.ps1 defines the 'install' function; dot-source it, then call it
+        . $installScript
+        $installArgs = @{ channel = $env:CHANNEL; project = $env:PROJECT }
+        if ($env:VERSION) {
+          $installArgs['version'] = $env:VERSION
+        }
+        install @installArgs
+        Remove-Item -Path $installScript -Force -ErrorAction SilentlyContinue
+
     - name: Add Chef to PATH (Windows)
       if: runner.os == 'Windows'
       shell: bash
