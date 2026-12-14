@@ -1,3 +1,4 @@
+---
 name: 'actionshub-chef-install'
 author: 'Jason Field'
 description: 'Installs Chef or Cinc on your build agent with ease'
@@ -79,8 +80,10 @@ runs:
         if [ -z "$VERSION" ] && { [ "$INSTALL_PROJECT" = "chef-workstation" ] || [ "$INSTALL_PROJECT" = "cinc-workstation" ]; }; then
           VERSION="latest"
         fi
-        VERSION_FLAG=""
-        [ -n "$VERSION" ] && VERSION_FLAG="-v ${VERSION}"
+        VERSION_ARGS=()
+        if [ -n "$VERSION" ]; then
+          VERSION_ARGS=(-v "$VERSION")
+        fi
 
         if [ -n "$LICENSE" ]; then
           if [ "$CHEF_DOWNLOAD_URL" = "chefdownload-community.chef.io" ] && [ "$CHANNEL" != "stable" ]; then
@@ -138,7 +141,8 @@ runs:
           exit 1
         fi
 
-        sudo bash "$TEMP_SCRIPT" -c "${CHANNEL}" -P "${INSTALL_PROJECT}" ${VERSION_FLAG:+"${VERSION_FLAG}"}
+        sudo bash "$TEMP_SCRIPT" -c "${CHANNEL}" -P "${INSTALL_PROJECT}" ${VERSION_ARGS[@]+"${VERSION_ARGS[@]}"}
+
     - name: Install Chef (Windows)
       if: runner.os == 'Windows'
       shell: pwsh
@@ -234,7 +238,7 @@ runs:
         } else {
           $installRoot = "C:\opscode\$installProject\"
         }
-        $safePath = ("$($installRoot)bin" -replace '[\r\n]', '')
+        $safePath = ("$($installRoot)bin" -replace "[`r`n]", '')
         $safePath | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 branding:
   icon: 'download'
